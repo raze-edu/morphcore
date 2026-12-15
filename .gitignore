@@ -1,0 +1,14 @@
+/target
+.venv/
+__pycache__/
+*cache*/
+*.env
+*.pyd
+*.pyc
+*.clangd
+dist/
+*.egg-info/
+.pytest_cache/
+*.pdb
+*.exp
+*.lib

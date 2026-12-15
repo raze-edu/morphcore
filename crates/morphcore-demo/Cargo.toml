@@ -1,0 +1,21 @@
+[package]
+name = "morphcore-demo"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+morphcore-core.workspace = true
+morphcore-geom.workspace = true
+morphcore-layout.workspace = true
+morphcore-theme.workspace = true
+morphcore-events.workspace = true
+morphcore-gpu.workspace = true
+morphcore-platform.workspace = true
+morphcore-media.workspace = true
+glam.workspace = true
+bytemuck.workspace = true
+png.workspace = true
+wgpu.workspace = true
+pollster.workspace = true
+raw-window-handle.workspace = true

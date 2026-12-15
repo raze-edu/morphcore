@@ -1,0 +1,13 @@
+[package]
+name = "morphcore-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+morphcore-core.workspace = true
+glam.workspace = true
+bytemuck.workspace = true

@@ -1,0 +1,15 @@
+[package]
+name = "morphcore-platform"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+raw-window-handle.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = [
+    "Win32_Security",
+    "Win32_System_Threading",
+    "Win32_UI_Controls",
+] }

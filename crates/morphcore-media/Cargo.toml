@@ -1,0 +1,17 @@
+[package]
+name = "morphcore-media"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+glam.workspace = true
+bytemuck.workspace = true
+image.workspace = true
+rustybuzz.workspace = true
+ttf-parser.workspace = true
+unicode-bidi.workspace = true
+cpal.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows.workspace = true

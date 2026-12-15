@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "projectId": "proj-morphcore",
+  "slug": "morphcore",
+  "inheritGitignore": true,
+  "includeDotAgents": true,
+  "syncGitMetadata": false,
+  "maxFileSizeMb": 50,
+  "extraInclude": [
+    ".agents/**",
+    ".agysyncignore",
+    ".agysync.json"
+  ]
+}

@@ -1,0 +1,27 @@
+[package]
+name = "morphcore-py"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "_morphcore"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = []
+extension-module = ["pyo3/extension-module"]
+
+[dependencies]
+morphcore-core.workspace = true
+morphcore-geom.workspace = true
+morphcore-layout.workspace = true
+morphcore-theme.workspace = true
+morphcore-events.workspace = true
+morphcore-gpu.workspace = true
+morphcore-media.workspace = true
+morphcore-a11y.workspace = true
+pyo3.workspace = true
+glam.workspace = true
+bytemuck.workspace = true
+wgpu.workspace = true

@@ -1,0 +1,15 @@
+[package]
+name = "morphcore-gpu"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+morphcore-core.workspace = true
+morphcore-theme.workspace = true
+glam.workspace = true
+bytemuck.workspace = true
+wgpu.workspace = true
+pollster.workspace = true
+raw-window-handle.workspace = true
+png.workspace = true

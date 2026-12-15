@@ -1,0 +1,15 @@
+[package]
+name = "morphcore-a11y"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+morphcore-core.workspace = true
+morphcore-events.workspace = true
+accesskit.workspace = true
+glam.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+accesskit_windows.workspace = true
+windows.workspace = true

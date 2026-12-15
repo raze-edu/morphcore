@@ -1,0 +1,10 @@
+[package]
+name = "morphcore-geom"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+morphcore-core.workspace = true
+glam.workspace = true
+bytemuck.workspace = true

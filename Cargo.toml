@@ -1,0 +1,59 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/morphcore-core",
+    "crates/morphcore-geom",
+    "crates/morphcore-layout",
+    "crates/morphcore-theme",
+    "crates/morphcore-events",
+    "crates/morphcore-gpu",
+    "crates/morphcore-platform",
+    "crates/morphcore-media",
+    "crates/morphcore-a11y",
+    "crates/morphcore-ffi",
+    "crates/morphcore-py",
+    "crates/morphcore-demo",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+morphcore-core = { path = "crates/morphcore-core" }
+morphcore-geom = { path = "crates/morphcore-geom" }
+morphcore-layout = { path = "crates/morphcore-layout" }
+morphcore-theme = { path = "crates/morphcore-theme" }
+morphcore-events = { path = "crates/morphcore-events" }
+morphcore-gpu = { path = "crates/morphcore-gpu" }
+morphcore-platform = { path = "crates/morphcore-platform" }
+morphcore-media = { path = "crates/morphcore-media" }
+morphcore-a11y = { path = "crates/morphcore-a11y" }
+
+glam = { version = "0.34.3", features = ["bytemuck"] }
+bytemuck = { version = "1.25.2", features = ["derive"] }
+wgpu = "31.0.1"
+pollster = "1.0.3"
+raw-window-handle = "0.6.2"
+png = "0.18.1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "gif", "webp"] }
+rustybuzz = "0.20.1"
+ttf-parser = "0.25.1"
+unicode-bidi = "0.3.18"
+cpal = "0.18.2"
+accesskit = "0.25.2"
+accesskit_windows = "0.35.3"
+pyo3 = "0.30.1"
+windows = { version = "0.101.0", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Media_MediaFoundation",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
