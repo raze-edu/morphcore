@@ -218,10 +218,23 @@ class EditableTable(Widget):
         src_row = self._view_indices[view_row_idx]
         col = self.columns[col_idx]
         self.selected_row = src_row
+        self._update_row_selection_fills()
         self.emit("row_select", {"row": src_row, "data": dict(self._all_rows[src_row])})
         self.emit("cell_click", {"row": src_row, "column": col.key}, x=ev.x, y=ev.y)
         if col.editable:
             self.begin_edit(src_row, col.key)
+
+    def _update_row_selection_fills(self) -> None:
+        for vr, row_cells in enumerate(self._cell_grid):
+            if vr >= len(self._view_indices):
+                break
+            src_row = self._view_indices[vr]
+            is_sel = self.selected_row == src_row
+            fill_tok = Token.ACCENT_SUBTLE if is_sel else (
+                Token.SURFACE_SUNKEN if vr % 2 == 0 else Token.SURFACE_PRIMARY
+            )
+            for cell in row_cells:
+                cell.animate(fill=fill_tok, duration_ms=60.0)
 
     def _on_cell_char(self, view_row_idx: int, col_idx: int, ev: Event) -> None:
         if view_row_idx >= len(self._view_indices) or col_idx >= len(self.columns):

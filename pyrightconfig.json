@@ -1,0 +1,19 @@
+{
+  "venvPath": ".",
+  "venv": ".venv",
+  "pythonVersion": "3.12",
+  "extraPaths": [
+    "python",
+    "examples"
+  ],
+  "include": [
+    "python",
+    "examples",
+    "tests"
+  ],
+  "exclude": [
+    "target",
+    ".venv",
+    "**/__pycache__"
+  ]
+}

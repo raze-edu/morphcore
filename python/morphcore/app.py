@@ -152,6 +152,7 @@ class App:
         always_on_top: bool = False,
         background: Image | Video | Token | Oklab | Oklch | str | None = None,
         time_scale: float = 1.0,
+        live_audio: bool = False,
     ) -> None:
         self.width = int(width)
         self.height = int(height)
@@ -164,7 +165,12 @@ class App:
         self.theme: Theme = theme if isinstance(theme, Theme) else DARK_OKLCH
         self.background = background
 
-        self._engine = Engine(width=self.width, height=self.height, headless=self.headless)
+        self._engine = Engine(
+            width=self.width,
+            height=self.height,
+            headless=self.headless,
+            live_audio=bool(live_audio),
+        )
         self._cmd_buf = bytearray()
         self._cmd = CommandBuffer(self._cmd_buf)
         self._elements_by_id: dict[int, Element] = {}
@@ -427,18 +433,22 @@ class App:
             self._cmd_buf.clear()
         return total
 
-    def _dispatch_events(self) -> list[tuple[int, str]]:
+    def _dispatch_events(
+        self,
+        pointer_pos: tuple[float, float] | None = None,
+    ) -> list[tuple[int, str]]:
         events = self._engine.poll_events()
+        px, py = pointer_pos if pointer_pos is not None else (0.0, 0.0)
         for nid, raw_ev in events:
             el = self._elements_by_id.get(nid)
             if el is None:
                 continue
             if raw_ev.startswith("char:"):
-                el._emit_event(Event(type="char", target=el, node_id=nid, data=raw_ev[5:]))
+                el._emit_event(Event(type="char", target=el, node_id=nid, x=px, y=py, data=raw_ev[5:]))
             elif raw_ev.startswith("key:"):
-                el._emit_event(Event(type="key", target=el, node_id=nid, data=raw_ev[4:]))
+                el._emit_event(Event(type="key", target=el, node_id=nid, x=px, y=py, data=raw_ev[4:]))
             else:
-                el._emit_event(Event(type=raw_ev, target=el, node_id=nid))
+                el._emit_event(Event(type=raw_ev, target=el, node_id=nid, x=px, y=py))
         return events
 
     def tick(self, dt: float = 1.0 / 120.0) -> int:
@@ -544,6 +554,11 @@ class App:
         self.render_frame()
         self.save_png(path)
 
+    def render_to_rgba(self) -> bytes:
+        """Render the current frame and return raw tight RGBA bytes in memory (no disk I/O)."""
+        self.render_frame()
+        return self._engine.read_rgba_bytes()
+
     def hit_test(self, x: float, y: float) -> int | None:
         self.flush()
         return self._engine.hit_test(x, y)
@@ -551,7 +566,7 @@ class App:
     def inject_click(self, x: float, y: float) -> int | None:
         self.flush()
         hit = self._engine.inject_click(x, y)
-        self._dispatch_events()
+        self._dispatch_events(pointer_pos=(float(x), float(y)))
         if self._cmd_buf or self._pending_attach:
             self.flush()
         return hit

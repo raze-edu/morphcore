@@ -398,6 +398,9 @@ struct DemoState {
     hovered: Option<HitAction>,
     dragging_slider: Option<SliderId>,
     slider_rects: [(SliderId, Rect); 7],
+    content_scroll: f32,
+    content_max_scroll: f32,
+    was_compact: bool,
     toast: Option<(String, f32)>,
     elapsed: f32,
 }
@@ -509,6 +512,9 @@ impl DemoState {
                 (SliderId::ThemeChroma, Rect::default()),
                 (SliderId::ThemeLightness, Rect::default()),
             ],
+            content_scroll: 0.0,
+            content_max_scroll: 0.0,
+            was_compact: false,
             toast: None,
             elapsed: 0.0,
         }
@@ -723,6 +729,7 @@ impl DemoState {
                 self.screen = scr;
                 self.table_editing = None;
                 self.textfield_focused = false;
+                self.content_scroll = 0.0;
                 self.play_ui_sfx(0);
             }
             HitAction::CycleBgProjection => {
@@ -1056,8 +1063,8 @@ fn push_shape_color(
 ) {
     out.push(GpuNodeInstance {
         pos_size: [r.cx(), r.cy(), r.w * 0.5, r.h * 0.5],
-        params_a: [p0, p1, 0.0, rot],
-        params_b: [p0, p1, 0.0, 0.0],
+        params_a: [p0, p1, 0.0, 0.0],
+        params_b: [p0, 0.0, 0.0, rot],
         color_a: color.to_array(),
         color_b: color.to_array(),
         grad_geom: [-1.0, 0.0, 1.0, 0.0],
@@ -1224,6 +1231,16 @@ fn build_frame(
 ) {
     scratch.clear();
     let ubo = state.theme_ubo;
+    let is_compact = width < 960.0 || height > width;
+    if is_compact && !state.was_compact && state.sidebar_open {
+        state.sidebar_open = false;
+        state.sidebar_x.retarget(0.0);
+    } else if !is_compact && state.was_compact && !state.sidebar_open {
+        state.sidebar_open = true;
+        state.sidebar_x.retarget(1.0);
+    }
+    state.was_compact = is_compact;
+
     let margin = if state.frameless { 12.0 } else { 0.0 };
     let shell = Rect::new(margin, margin, width - margin * 2.0, height - margin * 2.0);
     let top_h = 52.0;
@@ -1596,25 +1613,54 @@ fn build_frame(
         );
     }
 
-    // 4. Main Content Surface
+    // 4. Main Content Surface (with responsive reflow + vertical scroll when stacked)
     push_rect_token(&mut scratch.sdf, content, 16.0, TokenId::SurfaceSecondary, 0.88);
+    state.content_max_scroll = 0.0;
+
+    let scrolled_c = Rect::new(
+        content.x,
+        content.y - state.content_scroll,
+        if state.content_max_scroll > 0.0 {
+            content.w - 12.0
+        } else {
+            content.w
+        },
+        content.h,
+    );
 
     match state.screen {
         Screen::Typography => {
-            build_typography_screen(state, content, font_registry, ui_face, shaper, atlas, scratch);
+            build_typography_screen(state, scrolled_c, font_registry, ui_face, shaper, atlas, scratch);
         }
         Screen::MediaMorph => {
-            build_media_morph_screen(state, content, image, ui_face, shaper, atlas, scratch);
+            build_media_morph_screen(state, scrolled_c, image, ui_face, shaper, atlas, scratch);
         }
         Screen::AudioLab => {
-            build_audio_lab_screen(state, content, ui_face, shaper, atlas, scratch);
+            build_audio_lab_screen(state, scrolled_c, ui_face, shaper, atlas, scratch);
         }
         Screen::MathGraphs => {
-            build_math_graphs_screen(state, content, ui_face, shaper, atlas, scratch);
+            build_math_graphs_screen(state, scrolled_c, ui_face, shaper, atlas, scratch);
         }
         Screen::TableTheme => {
-            build_table_theme_screen(state, content, ui_face, shaper, atlas, scratch);
+            build_table_theme_screen(state, scrolled_c, ui_face, shaper, atlas, scratch);
         }
+    }
+
+    state.content_scroll = state.content_scroll.clamp(0.0, state.content_max_scroll);
+    if state.content_max_scroll > 1.0 {
+        let track_r = Rect::new(content.x + content.w - 12.0, content.y + 12.0, 6.0, (content.h - 24.0).max(40.0));
+        push_rect_token(&mut scratch.sdf, track_r, 3.0, TokenId::SurfaceSunken, 0.9);
+        let ratio = (content.h / (content.h + state.content_max_scroll)).clamp(0.15, 0.95);
+        let thumb_h = (track_r.h * ratio).max(28.0);
+        let frac = (state.content_scroll / state.content_max_scroll).clamp(0.0, 1.0);
+        let thumb_y = track_r.y + frac * (track_r.h - thumb_h);
+        push_rect_token(
+            &mut scratch.sdf,
+            Rect::new(track_r.x, thumb_y, track_r.w, thumb_h),
+            3.0,
+            TokenId::AccentPrimary,
+            0.95,
+        );
     }
 
     // 5. Toast notification
@@ -1855,11 +1901,15 @@ fn build_media_morph_screen(
         TextAlign::Left,
     );
 
-    // Shape buttons
+    // Shape buttons (wrap onto 2nd row if narrow)
     let shape_labels = ["Circle", "Squircle", "Star", "Hexagon", "Capsule"];
     let mut sx = c.x + pad;
-    let sy = c.y + 52.0;
+    let mut sy = c.y + 52.0;
     for (i, lbl) in shape_labels.iter().enumerate() {
+        if sx + 92.0 > c.x + c.w - pad {
+            sx = c.x + pad;
+            sy += 42.0;
+        }
         let r = Rect::new(sx, sy, 92.0, 34.0);
         push_button(
             scratch,
@@ -1876,9 +1926,14 @@ fn build_media_morph_screen(
         sx += 100.0;
     }
 
-    // Fit mode chips
+    // Fit mode chips (wrap cleanly onto next row if narrow)
     let fits = [("Cover", ImageFit::Cover), ("Contain", ImageFit::Contain), ("Fill", ImageFit::Fill)];
-    let mut fx = sx + 14.0;
+    let mut fx = if sx + 260.0 > c.x + c.w - pad {
+        sy += 42.0;
+        c.x + pad
+    } else {
+        sx + 14.0
+    };
     for (i, (lbl, _)) in fits.iter().enumerate() {
         let r = Rect::new(fx, sy, 76.0, 34.0);
         push_button(
@@ -1896,10 +1951,22 @@ fn build_media_morph_screen(
         fx += 84.0;
     }
 
-    let card_w = (c.w - pad * 3.0) * 0.5;
-    let card_h = (c.h - 140.0).max(260.0);
-    let left_card = Rect::new(c.x + pad, sy + 50.0, card_w, card_h);
-    let right_card = Rect::new(left_card.x + card_w + pad, sy + 50.0, card_w, card_h);
+    let stacked = c.w < 740.0;
+    let (left_card, right_card) = if stacked {
+        let cw = c.w - pad * 2.0;
+        let ch = 260.0;
+        let top_c = Rect::new(c.x + pad, sy + 50.0, cw, ch);
+        let bot_c = Rect::new(c.x + pad, top_c.y + ch + 16.0, cw, ch);
+        let needed_h = (bot_c.y + bot_c.h + 24.0) - c.y;
+        state.content_max_scroll = (needed_h - c.h).max(0.0);
+        (top_c, bot_c)
+    } else {
+        let card_w = (c.w - pad * 3.0) * 0.5;
+        let card_h = (c.h - (sy - c.y) - 70.0).max(260.0);
+        let l_c = Rect::new(c.x + pad, sy + 50.0, card_w, card_h);
+        let r_c = Rect::new(l_c.x + card_w + pad, sy + 50.0, card_w, card_h);
+        (l_c, r_c)
+    };
 
     push_rect_token(&mut scratch.sdf, left_card, 16.0, TokenId::SurfaceElevated, 0.92);
     push_rect_token(&mut scratch.sdf, right_card, 16.0, TokenId::SurfaceElevated, 0.92);
@@ -1939,12 +2006,12 @@ fn build_media_morph_screen(
         }
     };
     let (pa0, pa1) = shape_param(state.media_prev_shape);
-    let (pb0, pb1) = shape_param(state.media_target_shape);
+    let (pb0, _pb1) = shape_param(state.media_target_shape);
     let morph_t = state.media_morph_t.value.clamp(0.0, 1.0);
     let fit = fits[state.image_fit_idx].1;
 
     // Left: Morphable Image-Projected Object
-    let obj_dim = (card_w.min(card_h - 60.0) * 0.72).max(120.0);
+    let obj_dim = (left_card.w.min(left_card.h - 60.0) * 0.72).max(120.0);
     let img_rect = Rect::new(
         left_card.cx() - obj_dim * 0.5,
         left_card.cy() + 10.0 - obj_dim * 0.5,
@@ -1954,8 +2021,8 @@ fn build_media_morph_screen(
     let img_uv = image.compute_uv_rect(img_rect.w, img_rect.h, fit);
     scratch.sdf.push(GpuNodeInstance {
         pos_size: [img_rect.cx(), img_rect.cy(), img_rect.w * 0.5, img_rect.h * 0.5],
-        params_a: [pa0, pa1, 0.0, state.elapsed * 0.25],
-        params_b: [pb0, pb1, morph_t, 0.0],
+        params_a: [pa0, pa1, 0.0, 0.0],
+        params_b: [pb0, morph_t, 0.0, state.elapsed * 0.25],
         color_a: [1.0, 0.0, 0.0, 1.0],
         color_b: [1.0, 0.0, 0.0, 1.0],
         grad_geom: [-1.0, 0.0, 1.0, 0.0],
@@ -1987,8 +2054,8 @@ fn build_media_morph_screen(
     );
     scratch.video.push(GpuNodeInstance {
         pos_size: [vid_rect.cx(), vid_rect.cy(), vid_rect.w * 0.5, vid_rect.h * 0.5],
-        params_a: [pa0, pa1, 0.0, -state.elapsed * 0.2],
-        params_b: [pb0, pb1, morph_t, 0.0],
+        params_a: [pa0, pa1, 0.0, 0.0],
+        params_b: [pb0, morph_t, 0.0, -state.elapsed * 0.2],
         color_a: [1.0, 0.0, 0.0, 1.0],
         color_b: [1.0, 0.0, 0.0, 1.0],
         grad_geom: [0.0, 0.0, 1.0, 1.0],
@@ -2148,10 +2215,23 @@ fn build_audio_lab_screen(
         _layer: 1,
     });
 
-    // Bottom Left: Standalone Media Player
+    // Bottom: Standalone Media Player & 8 SFX Preset Pads (stack vertically on narrow viewports)
     let bot_y = sync_card.y + sync_card.h + 18.0;
-    let bot_h = (c.y + c.h - bot_y - 20.0).max(180.0);
-    let player_card = Rect::new(c.x + pad, bot_y, (c.w - pad * 3.0) * 0.5, bot_h);
+    let stacked = c.w < 740.0;
+    let (player_card, pad_card) = if stacked {
+        let cw = c.w - pad * 2.0;
+        let p_c = Rect::new(c.x + pad, bot_y, cw, 200.0);
+        let s_c = Rect::new(c.x + pad, p_c.y + p_c.h + 16.0, cw, 180.0);
+        let needed_h = (s_c.y + s_c.h + 24.0) - c.y;
+        state.content_max_scroll = (needed_h - c.h).max(0.0);
+        (p_c, s_c)
+    } else {
+        let bot_h = (c.y + c.h - bot_y - 20.0).max(200.0);
+        let half_w = (c.w - pad * 3.0) * 0.5;
+        let p_c = Rect::new(c.x + pad, bot_y, half_w, bot_h);
+        let s_c = Rect::new(p_c.x + half_w + pad, bot_y, half_w, bot_h);
+        (p_c, s_c)
+    };
     push_rect_token(&mut scratch.sdf, player_card, 16.0, TokenId::SurfaceElevated, 1.0);
     push_text(
         &mut scratch.glyphs,
@@ -2232,7 +2312,6 @@ fn build_audio_lab_screen(
     );
 
     // Bottom Right: 8 Synthesized UI SFX Preset Pads
-    let pad_card = Rect::new(player_card.x + player_card.w + pad, bot_y, player_card.w, bot_h);
     push_rect_token(&mut scratch.sdf, pad_card, 16.0, TokenId::SurfaceElevated, 1.0);
     push_text(
         &mut scratch.glyphs,
@@ -2384,8 +2463,58 @@ fn build_math_graphs_screen(
         HitAction::RandomizeGraph,
     );
 
-    let plot = Rect::new(g_card.x + 48.0, g_card.y + 62.0, g_card.w - 76.0, (g_card.h - 92.0).max(80.0));
+    let plot = Rect::new(
+        g_card.x + 56.0,
+        g_card.y + 64.0,
+        (g_card.w - 80.0).max(140.0),
+        (g_card.h - 104.0).max(96.0),
+    );
     push_rect_token(&mut scratch.sdf, plot, 10.0, TokenId::SurfaceSunken, 0.7);
+
+    let y_top = plot.y + 14.0;
+    let y_bot = plot.y + plot.h - 14.0;
+    let y_span = (y_bot - y_top).max(20.0);
+
+    // Visible Y/X Scale, Gridlines & Tick Labels for Bar / Line / Scatter
+    if state.graph_kind != GraphKind::Network {
+        for tick in [0.0f32, 25.0, 50.0, 75.0, 100.0] {
+            let ty = y_bot - (tick / 100.0) * y_span;
+            push_rect_token(
+                &mut scratch.sdf,
+                Rect::new(plot.x + 1.0, ty - 0.5, plot.w - 2.0, 1.0),
+                0.0,
+                TokenId::BorderSubtle,
+                0.55,
+            );
+            push_text(
+                &mut scratch.glyphs,
+                shaper,
+                atlas,
+                ui_face,
+                &format!("{tick:.0}"),
+                plot.x - 10.0,
+                ty + 4.0,
+                11.0,
+                ubo.get(TokenId::TextSecondary).to_array(),
+                TextAlign::Right,
+            );
+        }
+        // Y-axis & X-axis lines
+        push_rect_token(
+            &mut scratch.sdf,
+            Rect::new(plot.x, y_top, 1.8, y_span),
+            0.0,
+            TokenId::BorderStrong,
+            0.9,
+        );
+        push_rect_token(
+            &mut scratch.sdf,
+            Rect::new(plot.x, y_bot, plot.w, 1.8),
+            0.0,
+            TokenId::BorderStrong,
+            0.9,
+        );
+    }
 
     let mut pts = [[0.0f32; 2]; 6];
     for i in 0..6 {
@@ -2400,9 +2529,23 @@ fn build_math_graphs_screen(
             let ang = (i as f32 / 6.0) * TAU + state.elapsed * 0.12;
             plot.cy() + ang.sin() * plot.h * 0.36
         } else {
-            plot.y + plot.h - (v / 100.0) * (plot.h - 24.0) - 12.0
+            y_bot - (v / 100.0) * y_span
         };
         pts[i] = [px, py];
+        if state.graph_kind != GraphKind::Network {
+            push_text(
+                &mut scratch.glyphs,
+                shaper,
+                atlas,
+                ui_face,
+                &format!("T{}", i + 1),
+                px,
+                plot.y + plot.h + 16.0,
+                11.0,
+                ubo.get(TokenId::TextSecondary).to_array(),
+                TextAlign::Center,
+            );
+        }
     }
 
     // Draw connecting edges for Line or Network mode
@@ -2433,8 +2576,8 @@ fn build_math_graphs_screen(
         let v = state.graph_springs[i].value.clamp(0.0, 100.0);
         let hit_r = if state.graph_kind == GraphKind::Bar {
             let bw = (plot.w / 6.0 * 0.58).max(20.0);
-            let bh = ((v / 100.0) * (plot.h - 24.0)).max(8.0);
-            let br = Rect::new(pts[i][0] - bw * 0.5, plot.y + plot.h - bh - 6.0, bw, bh);
+            let bh = ((v / 100.0) * y_span).max(6.0);
+            let br = Rect::new(pts[i][0] - bw * 0.5, y_bot - bh, bw, bh);
             push_rect_token(&mut scratch.sdf, br, 6.0, tok, 1.0);
             br
         } else {
@@ -2669,16 +2812,27 @@ fn build_table_theme_screen(
         );
     }
 
-    // Bottom: Editable Global Theme + Scoped Per-Object Theme Card
+    // Bottom: Editable Global Theme + Scoped Per-Object Theme Card (stack vertically on narrow viewports)
     let th_y = tbl_card.y + tbl_card.h + 18.0;
-    let th_h = (c.y + c.h - th_y - 20.0).max(170.0);
-    let global_card = Rect::new(c.x + pad, th_y, (c.w - pad * 3.0) * 0.62, th_h);
-    let scoped_card = Rect::new(
-        global_card.x + global_card.w + pad,
-        th_y,
-        (c.w - pad * 3.0) * 0.38,
-        th_h,
-    );
+    let stacked = c.w < 740.0;
+    let (global_card, scoped_card) = if stacked {
+        let cw = c.w - pad * 2.0;
+        let g_c = Rect::new(c.x + pad, th_y, cw, 224.0);
+        let s_c = Rect::new(c.x + pad, g_c.y + g_c.h + 16.0, cw, 132.0);
+        let needed_h = (s_c.y + s_c.h + 24.0) - c.y;
+        state.content_max_scroll = (needed_h - c.h).max(0.0);
+        (g_c, s_c)
+    } else {
+        let th_h = (c.y + c.h - th_y - 20.0).max(210.0);
+        let g_c = Rect::new(c.x + pad, th_y, (c.w - pad * 3.0) * 0.62, th_h);
+        let s_c = Rect::new(
+            g_c.x + g_c.w + pad,
+            th_y,
+            (c.w - pad * 3.0) * 0.38,
+            th_h,
+        );
+        (g_c, s_c)
+    };
 
     push_rect_token(&mut scratch.sdf, global_card, 16.0, TokenId::SurfaceElevated, 1.0);
     push_text(
@@ -3078,6 +3232,9 @@ fn run_capture_mode(dir: &PathBuf) {
     for (scr, bg, name) in shots {
         state.screen = scr;
         state.bg_projection = bg;
+        if scr == Screen::MathGraphs {
+            state.graph_kind = GraphKind::Line;
+        }
         state.step(0.05);
         let nv12 = vid_stream.next_frame();
         build_frame(
@@ -3151,7 +3308,7 @@ fn main() {
         visible: true,
     })
     .expect("create Win32 window");
-    window.set_min_size(940, 620);
+    window.set_min_size(580, 520);
 
     let (cw, ch) = window.client_size();
     if cw > 0 && ch > 0 {
@@ -3280,7 +3437,14 @@ fn main() {
                     state.dragging_slider = None;
                 }
                 PlatformEvent::MouseWheel { delta, .. } => {
-                    if state.screen == Screen::TableTheme {
+                    if state.screen == Screen::TableTheme && state.table_rows.len() > 5 && state.content_max_scroll <= 1.0 {
+                        let step = if delta < 0.0 { 1 } else { -1 };
+                        state.handle_action(HitAction::TableScroll(step), None);
+                    } else if state.content_max_scroll > 1.0 {
+                        let step = if delta < 0.0 { 42.0 } else { -42.0 };
+                        state.content_scroll =
+                            (state.content_scroll + step).clamp(0.0, state.content_max_scroll);
+                    } else if state.screen == Screen::TableTheme {
                         let step = if delta < 0.0 { 1 } else { -1 };
                         state.handle_action(HitAction::TableScroll(step), None);
                     }

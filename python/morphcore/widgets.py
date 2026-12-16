@@ -568,12 +568,13 @@ class Toggle(Widget):
             size=size,
             pos=pos,
             anchor=anchor,
-            fill=Token.ACCENT_PRIMARY if self.value_state.value else Token.SURFACE_SECONDARY,
+            fill=Token.ACCENT_PRIMARY if self.value_state.value else Token.SURFACE_SUNKEN,
             aria_label=label or "Toggle",
             role="switch",
             interactive=True,
             focusable=True,
             tab_index=tab_index,
+            z_index=3,
             theme=theme,
             style=style,
         )
@@ -582,7 +583,7 @@ class Toggle(Widget):
             shape=Shape.circle(),
             size=(26.0, 26.0),
             pos=self._thumb_pos(self.value_state.value),
-            fill=Token.TEXT_ON_ACCENT,
+            fill=Token.TEXT_ON_ACCENT if self.value_state.value else Token.TEXT_SECONDARY,
             interactive=False,
             focusable=False,
             z_index=root.z_index + 1,
@@ -603,11 +604,15 @@ class Toggle(Widget):
 
     def _sync_visuals(self, on: bool) -> None:
         self.root.animate(
-            fill=Token.ACCENT_PRIMARY if on else Token.SURFACE_SECONDARY,
+            fill=Token.ACCENT_PRIMARY if on else Token.SURFACE_SUNKEN,
             duration_ms=160.0,
             sound=self.sound,
         )
-        self._thumb.animate(pos=self._thumb_pos(on), duration_ms=160.0)
+        self._thumb.animate(
+            pos=self._thumb_pos(on),
+            fill=Token.TEXT_ON_ACCENT if on else Token.TEXT_SECONDARY,
+            duration_ms=160.0,
+        )
 
     def _on_click(self, _ev: Event) -> None:
         self.toggle()
@@ -680,18 +685,23 @@ class Slider(Widget):
             cx, cy, hw, _ = self._root_box(self._app)
             usable = max(hw - 12.0, 1.0)
             kx = (cx - usable) + self.fraction * (2.0 * usable)
-            self._knob.animate(pos=(kx, cy), duration_ms=100.0)
+            self._knob.animate(pos=(kx, cy), duration_ms=40.0)
         self.emit("change", clamped)
         return clamped
 
-    def _on_click(self, ev: Event) -> None:
+    def scrub_to_x(self, x: float) -> float:
+        """Update slider value directly from a logical screen X coordinate (click or drag)."""
         if self._app is None:
-            return
+            return self.value_state.value
         cx, _, hw, _ = self._root_box(self._app)
         if hw <= 1e-3:
-            return
-        t = min(max((ev.x - (cx - hw)) / (2.0 * hw), 0.0), 1.0)
-        self.set_value(self.min_val + t * (self.max_val - self.min_val))
+            return self.value_state.value
+        usable = max(hw - 12.0, 1.0)
+        t = min(max((float(x) - (cx - usable)) / (2.0 * usable), 0.0), 1.0)
+        return self.set_value(self.min_val + t * (self.max_val - self.min_val))
+
+    def _on_click(self, ev: Event) -> None:
+        self.scrub_to_x(ev.x)
 
     def _on_key(self, ev: Event) -> None:
         step = (self.max_val - self.min_val) * 0.05
@@ -712,6 +722,9 @@ class Dropdown(Widget):
         pos: tuple[LenLike, LenLike] = (0.0, 0.0),
         size: tuple[LenLike, LenLike] = (200.0, 40.0),
         anchor: str = "center",
+        fill: FillLike = Token.SURFACE_SUNKEN,
+        shape: Shape | None = None,
+        z_index: int = 8,
         tab_index: int = 0,
         theme: Theme | None = None,
         style: Style | None = None,
@@ -725,15 +738,16 @@ class Dropdown(Widget):
         )
         self.is_open: bool = False
         root = Element(
-            shape=Shape.squircle(radius="1.2vmin"),
+            shape=shape or Shape.rect(radius=8.0),
             size=size,
             pos=pos,
             anchor=anchor,
-            fill=Token.SURFACE_ELEVATED,
+            fill=fill,
             role="combobox",
             interactive=True,
             focusable=True,
             tab_index=tab_index,
+            z_index=z_index,
             aria_label="Dropdown",
             theme=theme,
             style=style,
@@ -769,8 +783,13 @@ class Dropdown(Widget):
 
     def open(self) -> None:
         self.is_open = True
-        for el in self._option_elements:
+        cur = self.selected_state.value
+        for opt, el in zip(self.options, self._option_elements):
             el.set_visible(True)
+            el.animate(
+                fill=Token.ACCENT_SUBTLE if opt == cur else Token.SURFACE_ELEVATED,
+                duration_ms=40.0,
+            )
         self.emit("open", True)
 
     def close(self) -> None:
@@ -814,14 +833,17 @@ class Dropdown(Widget):
             layer=self.root.z_index + 6,
         )
         if self.is_open:
+            cur = self.selected_state.value
             for opt, el in zip(self.options, self._option_elements):
                 ox, oy, ohw, _ = el._resolve_geometry()
+                prefix = "[*] " if opt == cur else "    "
                 app._engine.add_text_overlay(
-                    opt,
+                    f"{prefix}{opt}",
                     x=ox - ohw + st.padding,
                     y=oy + st.font_size * 0.35,
                     font_family=st.font_family,
                     font_size=st.font_size,
+                    bold=(opt == cur),
                     color_oklab=col,
                     layer=el.z_index + 1,
                 )
@@ -1102,3 +1124,184 @@ class ThemeEditor(Widget):
             color_oklab=col,
             layer=self.root.z_index + 2,
         )
+
+
+class ResponsiveContainer(Widget):
+    """Orientation-aware container enforcing minimum content size, scrollbar overflow, or reflow.
+
+    `overflow` modes:
+      - `"reflow"` (default): adapts column count between `columns_landscape` and
+        `columns_portrait` when narrow (`width < breakpoint_width`) or portrait (`height > width`),
+        and enables a vertical scrollbar if stacked content still exceeds container height.
+      - `"scroll"`: preserves child dimensions and enables vertical scrolling whenever content
+        exceeds the container height.
+      - `"min_size"`: prevents the container from shrinking below its content's required bounds.
+    """
+
+    def __init__(
+        self,
+        *,
+        pos: tuple[LenLike, LenLike] = (0.0, 0.0),
+        size: tuple[LenLike, LenLike] = (800.0, 480.0),
+        overflow: str = "reflow",
+        columns_landscape: int = 2,
+        columns_portrait: int = 1,
+        breakpoint_width: float = 720.0,
+        item_min_height: float = 160.0,
+        padding: float = 16.0,
+        gap: float = 14.0,
+        fill: FillLike = Token.SURFACE_SECONDARY,
+        shape: Shape | None = None,
+        theme: Theme | None = None,
+        style: Style | None = None,
+    ) -> None:
+        self.overflow = overflow.lower()
+        self.columns_landscape = max(int(columns_landscape), 1)
+        self.columns_portrait = max(int(columns_portrait), 1)
+        self.breakpoint_width = float(breakpoint_width)
+        self.item_min_height = float(item_min_height)
+        self.padding = float(padding)
+        self.gap = float(gap)
+        self.scroll_y: float = 0.0
+        self.max_scroll_y: float = 0.0
+        self.items: list[Element | Widget] = []
+
+        root = Element(
+            shape=shape or Shape.squircle(radius="1.5vmin"),
+            size=size,
+            pos=pos,
+            fill=fill,
+            role="region",
+            aria_label="Responsive Container",
+            interactive=False,
+            focusable=False,
+            theme=theme,
+            style=style,
+        )
+        super().__init__(root)
+        self._scroll_track = Element(
+            shape=Shape.capsule(),
+            size=(6.0, 100.0),
+            pos=pos,
+            fill=Token.SURFACE_SUNKEN,
+            interactive=False,
+            focusable=False,
+            visible=False,
+            z_index=root.z_index + 5,
+        )
+        self._scroll_thumb = Element(
+            shape=Shape.capsule(),
+            size=(6.0, 40.0),
+            pos=pos,
+            fill=Token.ACCENT_PRIMARY,
+            interactive=False,
+            focusable=False,
+            visible=False,
+            z_index=root.z_index + 6,
+        )
+        root.add(self._scroll_track)
+        root.add(self._scroll_thumb)
+
+    def add_item(self, item: Element | Widget) -> ResponsiveContainer:
+        self.items.append(item)
+        self.add(item)
+        if self._app is not None:
+            self.reflow()
+        return self
+
+    def orientation(self, width: float, height: float) -> str:
+        return "portrait" if height > width else "landscape"
+
+    def active_columns(self, width: float, height: float) -> int:
+        if self.overflow != "reflow":
+            return self.columns_landscape
+        if width < self.breakpoint_width or height > width:
+            return self.columns_portrait
+        return self.columns_landscape
+
+    def min_content_size(self, width: float | None = None, height: float | None = None) -> tuple[float, float]:
+        w = float(width) if width is not None else float(self.root.size[0])
+        h = float(height) if height is not None else float(self.root.size[1])
+        cols = self.active_columns(w, h)
+        rows = max((len(self.items) + cols - 1) // cols, 1) if self.items else 1
+        min_w = self.padding * 2.0 + cols * 180.0 + max(cols - 1, 0) * self.gap
+        min_h = self.padding * 2.0 + rows * self.item_min_height + max(rows - 1, 0) * self.gap
+        return (min_w, min_h)
+
+    def resize(self, width: float, height: float) -> tuple[float, float]:
+        w, h = float(width), float(height)
+        if self.overflow == "min_size":
+            mw, mh = self.min_content_size(w, h)
+            w = max(w, mw)
+            h = max(h, mh)
+        self.root.size = (w, h)
+        if self._app is not None and self.root._node_id != 0:
+            self.root.animate(size=(w, h), duration_ms=100.0)
+        self.reflow(w, h)
+        return (w, h)
+
+    def scroll_by(self, dy: float) -> float:
+        self.scroll_y = min(max(self.scroll_y + float(dy), 0.0), self.max_scroll_y)
+        self.reflow()
+        return self.scroll_y
+
+    def on_mount(self, app: App) -> None:
+        self.reflow()
+
+    def reflow(self, width: float | None = None, height: float | None = None) -> int:
+        if self._app is not None:
+            cx, cy, hw, hh = self._root_box(self._app)
+            sz_w = float(self.root.size[0]) if isinstance(self.root.size[0], (int, float)) else hw * 2.0
+            sz_h = float(self.root.size[1]) if isinstance(self.root.size[1], (int, float)) else hh * 2.0
+            w = float(width) if width is not None else sz_w
+            h = float(height) if height is not None else sz_h
+        else:
+            cx = float(self.root.pos[0]) if isinstance(self.root.pos[0], (int, float)) else 0.0
+            cy = float(self.root.pos[1]) if isinstance(self.root.pos[1], (int, float)) else 0.0
+            w = float(width) if width is not None else float(self.root.size[0])
+            h = float(height) if height is not None else float(self.root.size[1])
+
+        cols = self.active_columns(w, h)
+        n = len(self.items)
+        rows = max((n + cols - 1) // cols, 1) if n else 1
+        needed_h = self.padding * 2.0 + rows * self.item_min_height + max(rows - 1, 0) * self.gap
+        self.max_scroll_y = max(needed_h - h, 0.0) if self.overflow in ("scroll", "reflow") else 0.0
+        self.scroll_y = min(max(self.scroll_y, 0.0), self.max_scroll_y)
+
+        sb_pad = 14.0 if self.max_scroll_y > 0.5 else 0.0
+        usable_w = max(w - self.padding * 2.0 - sb_pad, 40.0)
+        cell_w = (usable_w - max(cols - 1, 0) * self.gap) / cols
+        cell_h = (
+            self.item_min_height
+            if self.max_scroll_y > 0.5
+            else max((h - self.padding * 2.0 - max(rows - 1, 0) * self.gap) / rows, self.item_min_height)
+        )
+
+        left = cx - w * 0.5 + self.padding
+        top = cy - h * 0.5 + self.padding - self.scroll_y
+        for idx, item in enumerate(self.items):
+            r = idx // cols
+            c = idx % cols
+            ix = left + c * (cell_w + self.gap) + cell_w * 0.5
+            iy = top + r * (cell_h + self.gap) + cell_h * 0.5
+            el = item.root if isinstance(item, Widget) else item
+            if el._node_id == 0:
+                el.pos = (ix, iy)
+                el.size = (cell_w, cell_h)
+            else:
+                el.animate(pos=(ix, iy), size=(cell_w, cell_h), duration_ms=140.0)
+
+        if self.max_scroll_y > 0.5:
+            track_h = max(h - 24.0, 32.0)
+            tx = cx + w * 0.5 - 10.0
+            thumb_h = max(track_h * (h / needed_h), 24.0)
+            frac = self.scroll_y / self.max_scroll_y
+            ty = (cy - track_h * 0.5) + thumb_h * 0.5 + frac * (track_h - thumb_h)
+            self._scroll_track.set_visible(True)
+            self._scroll_thumb.set_visible(True)
+            self._scroll_track.pos, self._scroll_track.size = (tx, cy), (6.0, track_h)
+            self._scroll_thumb.pos, self._scroll_thumb.size = (tx, ty), (6.0, thumb_h)
+        else:
+            self._scroll_track.set_visible(False)
+            self._scroll_thumb.set_visible(False)
+        return cols

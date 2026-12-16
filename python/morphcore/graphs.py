@@ -94,6 +94,7 @@ class Graph(Widget):
         super().__init__(root)
         self._mark_pool: list[Element] = []
         self._edge_pool: list[Element] = []
+        self._axis_pool: list[Element] = []
         self._label_positions: list[tuple[str, float, float]] = []
 
     def on_mount(self, app: App) -> None:
@@ -157,6 +158,22 @@ class Graph(Widget):
             self.root.add(el)
             self._edge_pool.append(el)
 
+    def _ensure_axis_pool(self, count: int) -> None:
+        cx, cy, _, _ = self._root_box(self._app)  # type: ignore[arg-type]
+        while len(self._axis_pool) < count:
+            el = Element(
+                shape=Shape.rect(),
+                size=(10.0, 1.5),
+                pos=(cx, cy),
+                fill=Token.BORDER_SUBTLE,
+                interactive=False,
+                focusable=False,
+                visible=False,
+                z_index=self.root.z_index + 1,
+            )
+            self.root.add(el)
+            self._axis_pool.append(el)
+
     def _sync_marks(self) -> None:
         if self._app is None:
             return
@@ -175,6 +192,7 @@ class Graph(Widget):
         self._label_positions.clear()
         mark_idx = 0
         edge_idx = 0
+        axis_idx = 0
 
         if self.kind == "network":
             node_coords: dict[str, tuple[float, float]] = {}
@@ -259,6 +277,38 @@ class Graph(Widget):
             total_edges = sum(max(len(pts) - 1, 0) for _, _, pts in parsed) if self.kind == "line" else 0
             self._ensure_mark_pool(total_marks)
             self._ensure_edge_pool(total_edges)
+            self._ensure_axis_pool(7)  # 5 horizontal gridlines + Y-axis + X-axis
+
+            # Draw 5 horizontal scale gridlines + Y-axis tick labels
+            for step in range(5):
+                frac = step / 4.0
+                val = min_y + frac * (max_y - min_y)
+                gy = plot_b - frac * plot_h
+                g_el = self._axis_pool[axis_idx]
+                g_el.set_visible(True)
+                if g_el._node_id == 0:
+                    g_el.pos, g_el.size, g_el.fill = (plot_l + plot_w * 0.5, gy), (plot_w, 1.0), Token.BORDER_SUBTLE
+                else:
+                    g_el.animate(pos=(plot_l + plot_w * 0.5, gy), size=(plot_w, 1.0), fill=Token.BORDER_SUBTLE, duration_ms=120.0)
+                axis_idx += 1
+                self._label_positions.append((f"{val:.1f}", plot_l - 22.0, gy + 4.0))
+
+            # Left Y-axis & Bottom X-axis lines
+            y_ax = self._axis_pool[axis_idx]
+            y_ax.set_visible(True)
+            if y_ax._node_id == 0:
+                y_ax.pos, y_ax.size, y_ax.fill = (plot_l, plot_t + plot_h * 0.5), (1.8, plot_h), Token.BORDER_STRONG
+            else:
+                y_ax.animate(pos=(plot_l, plot_t + plot_h * 0.5), size=(1.8, plot_h), fill=Token.BORDER_STRONG, duration_ms=120.0)
+            axis_idx += 1
+
+            x_ax = self._axis_pool[axis_idx]
+            x_ax.set_visible(True)
+            if x_ax._node_id == 0:
+                x_ax.pos, x_ax.size, x_ax.fill = (plot_l + plot_w * 0.5, plot_b), (plot_w, 1.8), Token.BORDER_STRONG
+            else:
+                x_ax.animate(pos=(plot_l + plot_w * 0.5, plot_b), size=(plot_w, 1.8), fill=Token.BORDER_STRONG, duration_ms=120.0)
+            axis_idx += 1
 
             n_series = max(len(parsed), 1)
             for s_idx, ser, pts in parsed:
@@ -275,6 +325,8 @@ class Graph(Widget):
                         bx = plot_l + ((px - min_x) / (max_x - min_x)) * plot_w
                     by = plot_b - ((py - min_y) / (max_y - min_y)) * plot_h
                     mapped.append((bx, by))
+                    if s_idx == 0:
+                        self._label_positions.append((f"{px:g}", bx, plot_b + 16.0))
 
                     el = self._mark_pool[mark_idx]
                     el.set_visible(True)
@@ -315,22 +367,27 @@ class Graph(Widget):
                         ang = math.atan2(dy, dx)
                         edge_el = self._edge_pool[edge_idx]
                         edge_el.set_visible(True)
-                        edge_el.animate(
-                            pos=((x1 + x2) * 0.5, (y1 + y2) * 0.5),
-                            size=(dist, 3.0),
-                            rotation=ang,
-                            fill=col,
-                            duration_ms=200.0,
-                        )
+                        if edge_el._node_id == 0:
+                            edge_el.pos = ((x1 + x2) * 0.5, (y1 + y2) * 0.5)
+                            edge_el.size = (dist, 3.0)
+                            edge_el.rotation = ang
+                            edge_el.fill = col
+                        else:
+                            edge_el.animate(
+                                pos=((x1 + x2) * 0.5, (y1 + y2) * 0.5),
+                                size=(dist, 3.0),
+                                rotation=ang,
+                                fill=col,
+                                duration_ms=200.0,
+                            )
                         edge_idx += 1
-
-            self._label_positions.append((f"{max_y:.1f}", plot_l - 8.0, plot_t + 6.0))
-            self._label_positions.append((f"{min_y:.1f}", plot_l - 8.0, plot_b))
 
         for idx in range(mark_idx, len(self._mark_pool)):
             self._mark_pool[idx].set_visible(False)
         for idx in range(edge_idx, len(self._edge_pool)):
             self._edge_pool[idx].set_visible(False)
+        for idx in range(axis_idx, len(self._axis_pool)):
+            self._axis_pool[idx].set_visible(False)
 
     def collect_text_overlays(self, app: App) -> None:
         st = self.root.effective_style()

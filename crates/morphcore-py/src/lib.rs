@@ -774,8 +774,8 @@ impl Engine {
 #[pymethods]
 impl Engine {
     #[new]
-    #[pyo3(signature = (width=1280, height=720, headless=true))]
-    fn new(width: u32, height: u32, headless: bool) -> PyResult<Self> {
+    #[pyo3(signature = (width=1280, height=720, headless=true, live_audio=false))]
+    fn new(width: u32, height: u32, headless: bool, live_audio: bool) -> PyResult<Self> {
         let renderer = if headless {
             Some(
                 MorphRenderer::new_headless(width.max(1), height.max(1))
@@ -793,7 +793,7 @@ impl Engine {
         let mut a11y_bridge = A11yBridge::new();
         a11y_bridge.set_viewport(width.max(1) as f32, height.max(1) as f32);
 
-        let audio = if headless {
+        let audio = if headless && !live_audio {
             AudioEngine::new_headless(DEFAULT_SAMPLE_RATE, 2)
         } else {
             AudioEngine::new().unwrap_or_else(|_| AudioEngine::new_headless(DEFAULT_SAMPLE_RATE, 2))
@@ -1705,6 +1705,18 @@ impl Engine {
         self.save_png(path)
     }
 
+    /// Reads back the current offscreen render target as tight 8-bit RGBA bytes in memory.
+    fn read_rgba_bytes<'py>(&mut self, py: Python<'py>) -> PyResult<Bound<'py, pyo3::types::PyBytes>> {
+        let renderer = self
+            .renderer
+            .as_mut()
+            .ok_or_else(|| PyRuntimeError::new_err("no headless GPU renderer available"))?;
+        let pixels = renderer
+            .readback_offscreen_rgba()
+            .map_err(|e| PyRuntimeError::new_err(format!("read_rgba_bytes failed: {e}")))?;
+        Ok(pyo3::types::PyBytes::new(py, pixels))
+    }
+
     /// Exact BVH + narrow-phase SDF hit-test at logical coordinates `(x, y)`.
     fn hit_test(&mut self, x: f32, y: f32) -> Option<u64> {
         self.hit_test_internal(x, y, false).map(|id| id.to_raw())
@@ -1739,6 +1751,10 @@ impl Engine {
         self.sync_focus_nodes();
         let prev_focus = self.focus_manager.current_focus();
         if self.focus_manager.set_focus(Some(target)) && prev_focus != Some(target) {
+            if let Some(prev) = prev_focus {
+                self.pending_events
+                    .push((prev.to_raw(), String::from("blur")));
+            }
             self.pending_events
                 .push((target.to_raw(), String::from("focus")));
         }
@@ -1775,10 +1791,21 @@ impl Engine {
             let kev = InputEvent::keyboard(ts, KeyPhase::Down, code, mods);
             self.event_dispatcher.dispatch(kev, &path, |_| {});
 
-            let is_text_input = self
-                .get_slot(target)
-                .map(|s| s.role == "textbox" || s.role == "textinput")
-                .unwrap_or(false);
+            let role_str = self.get_slot(target).map(|s| s.role.as_str()).unwrap_or("");
+            let is_text_input = role_str == "textbox" || role_str == "textinput";
+            let is_slider = role_str == "slider";
+            if is_slider
+                && matches!(
+                    code,
+                    KeyCode::ArrowLeft | KeyCode::ArrowRight | KeyCode::ArrowUp | KeyCode::ArrowDown
+                )
+            {
+                if let Some(name) = key_name_str(code) {
+                    self.pending_events
+                        .push((target.to_raw(), format!("key:{name}")));
+                }
+                return Some(target.to_raw());
+            }
             if is_text_input {
                 match code {
                     KeyCode::Backspace
@@ -1819,6 +1846,10 @@ impl Engine {
                 let prev = self.focus_manager.current_focus();
                 let next = self.focus_manager.handle_key(code, mods)?;
                 if prev != Some(next) {
+                    if let Some(p) = prev {
+                        self.pending_events
+                            .push((p.to_raw(), String::from("blur")));
+                    }
                     self.pending_events
                         .push((next.to_raw(), String::from("focus")));
                 }
@@ -1857,6 +1888,10 @@ impl Engine {
                 self.focus_manager.push_focus_trap(root);
                 let next = self.focus_manager.current_focus();
                 if prev != next {
+                    if let Some(p) = prev {
+                        self.pending_events
+                            .push((p.to_raw(), String::from("blur")));
+                    }
                     if let Some(nid) = next {
                         self.pending_events
                             .push((nid.to_raw(), String::from("focus")));
@@ -1869,6 +1904,10 @@ impl Engine {
                 let popped = self.focus_manager.pop_focus_trap().is_some();
                 let next = self.focus_manager.current_focus();
                 if popped && prev != next {
+                    if let Some(p) = prev {
+                        self.pending_events
+                            .push((p.to_raw(), String::from("blur")));
+                    }
                     if let Some(nid) = next {
                         self.pending_events
                             .push((nid.to_raw(), String::from("focus")));
@@ -1889,6 +1928,10 @@ impl Engine {
             .set_focus(node_id.filter(|&id| id != 0).map(NodeId::from_raw));
         let next = self.focus_manager.current_focus();
         if ok && prev != next {
+            if let Some(p) = prev {
+                self.pending_events
+                    .push((p.to_raw(), String::from("blur")));
+            }
             if let Some(nid) = next {
                 self.pending_events
                     .push((nid.to_raw(), String::from("focus")));

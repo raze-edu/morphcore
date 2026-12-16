@@ -42,7 +42,9 @@ app.tick()
 ```
 
 ### Window Chrome Roles (`WindowRole`)
+
 Attach `window_role=mc.WindowRole.<ROLE>` to any `Element`:
+
 - `DRAG_MOVE`, `RESIZE_N/S/E/W/NW/NE/SW/SE`
 - `CLOSE`, `MINIMIZE`, `MAXIMIZE_TOGGLE`
 - `TOGGLE_FRAMELESS`, `TOGGLE_ALWAYS_ON_TOP`
@@ -54,6 +56,7 @@ Set `click_through_cutout=True` on transparent hollow elements when building non
 ## 2. Fonts, Multiline `Paragraph`, and Interactive `TextField`
 
 ### System & Custom Fonts
+
 Discover installed OS fonts or register custom `.ttf` / `.otf` / `.ttc` font files:
 
 ```python
@@ -71,6 +74,7 @@ w, h, lines = app.measure_paragraph(
 ```
 
 ### Multiline `Paragraph`
+
 `Paragraph` wraps text automatically inside its container and binds to either a plain `str` or a reactive `State[str]`:
 
 ```python
@@ -93,6 +97,7 @@ bio.set("Updated text triggers layout automatically.")
 ```
 
 ### Interactive `TextField`
+
 `TextField` supports keyboard focus, typing (`app.type_text(...)` / `app.inject_char(...)`), cursor navigation (`ArrowLeft`, `ArrowRight`, `Home`, `End`), `Backspace`, `Delete`, `Enter` (`"submit"`), `Escape` (`"cancel"`), password masking, multiline editing, and `State[str]` synchronization:
 
 ```python
@@ -144,6 +149,7 @@ handle = card.morph_to(
 Both individual shapes **and** the full viewport background support `Image` (`.png`, `.jpg`, `.bmp`, `.gif`, `.webp`, or raw RGBA8) and `Video` (NV12 frames / Windows Media Foundation or procedural fallback) with `fit` in `("cover", "contain", "fill")`:
 
 ### Viewport Background Projection
+
 ```python
 bg_img = mc.Image.from_file("wallpaper.png", fit="cover", opacity=0.85)
 app = mc.App(width=1280, height=720, background=bg_img)
@@ -153,6 +159,7 @@ app.set_background(mc.Video("ambient_loop.mp4", fit="cover", opacity=0.6))
 ```
 
 ### Per-Object Projection (Morphable Masking)
+
 Project media onto any morphing SDF shape or `MediaSurface`:
 
 ```python
@@ -180,9 +187,11 @@ app.root.add(video_card)
 ## 5. Audio: Standalone Media & Time-Stretched Animation SFX
 
 ### Built-in UI Presets & WAV Files
+
 Available synthesized presets: `"click"`, `"hover"`, `"whoosh"`, `"pop"`, `"chime"`, `"error"`, `"toggle"`, `"morph"`. External `.wav` files (8/16/24/32-bit PCM and 32-bit float) are loaded cleanly via `mc.Audio.from_file(path)`.
 
 ### Standalone Media Playback (`app.play_audio` & `AudioPlayer`)
+
 ```python
 player = mc.AudioPlayer("theme_music.wav", pos=(200, 620), volume=0.8, rate=1.0, loop=True)
 app.root.add(player)
@@ -198,6 +207,7 @@ print(player.voice_state)  # VoiceState(active, paused, looping, position_sec, .
 ```
 
 ### Animation-Synced Sound Effects (Automatic Time-Stretching)
+
 Attach an `Audio` source directly to an animation (`sound=...`). MorphCore computes the spring duration, launches the sound time-stretched via a lock-free dual-grain OLA processor so it matches the animation duration, and dynamically updates playback rate whenever you call `handle.set_duration(...)` or `app.set_time_scale(...)`:
 
 ```python
@@ -229,6 +239,7 @@ box.on_sound("click", "pop", duration_ms=180.0)
 ## 6. Math Equations, Dynamic Graphs & Editable Tables
 
 ### `MathEquation` (LaTeX Subset)
+
 Supports fractions (`\frac{a}{b}`), roots (`\sqrt{x}`, `\sqrt[n]{x}`), subscripts/superscripts (`_`, `^`), Greek/math symbols (`\alpha`, `\pi`, `\sigma`, `\sum`, `\int`, `\partial`, `\nabla`, `\infty`, etc.), `\left...\right`, and matrices (`\begin{pmatrix}...\end{pmatrix}`):
 
 ```python
@@ -240,6 +251,7 @@ eq_state.set(r"A = \begin{pmatrix} \cos\theta & -\sin\theta \\ \sin\theta & \cos
 ```
 
 ### Dynamic `Graph` (`bar`, `line`, `scatter`, `network`)
+
 All marks are morphable GPU nodes that update smoothly when data or chart type changes and emit `"point_click"` / `"node_click"`:
 
 ```python
@@ -259,6 +271,7 @@ chart.set_kind("line")
 ```
 
 ### Dynamic `EditableTable`
+
 Supports add/remove rows and columns, click-header sorting, row filtering, inline cell editing (`begin_edit` -> typing -> `Enter` commits / `Escape` cancels), events (`"cell_click"`, `"row_select"`, `"cell_edit"`, `"sort_change"`), and exports (`to_dicts()`, `to_csv()`):
 
 ```python
@@ -288,6 +301,7 @@ csv_str = table.to_csv()
 ## 7. Editable Color & Style Themes (Global & Scoped)
 
 ### Global Live Editing
+
 Clone a built-in theme (`DARK_OKLCH`, `LIGHT_OKLCH`, `HIGH_CONTRAST`) and mutate OKLab/OKLCH/Hex tokens or `Style` properties live—automatically pushing updated colors to the 4KB GPU `ThemeUbo`:
 
 ```python
@@ -301,6 +315,7 @@ app.set_theme(custom, duration_ms=150.0)
 ```
 
 ### Per-Object / Subtree Scoped Themes & `ThemeEditor`
+
 Override any `Element`, `Widget`, or container subtree independently from the global theme:
 
 ```python

@@ -469,3 +469,49 @@ def test_custom_widget_block_with_reactive_store_and_computed() -> None:
     assert store.count == 2
     assert block.label.text == "Total=2"
     assert events == [1, 2]
+
+
+def test_responsive_container_reflow_scroll_and_min_size() -> None:
+    app = mc.App(width=1000, height=700, headless=True)
+    container = mc.ResponsiveContainer(
+        pos=(500, 350),
+        size=(900, 500),
+        overflow="reflow",
+        columns_landscape=2,
+        columns_portrait=1,
+        breakpoint_width=700.0,
+        item_min_height=180.0,
+    )
+    for i in range(4):
+        container.add_item(mc.Element(size=(200, 140), fill=mc.Token.SURFACE_ELEVATED, aria_label=f"Card {i}"))
+    app.root.add(container)
+    app.tick()
+
+    # Landscape wide -> 2 columns, no vertical scroll needed (2 rows * 180 + gaps < 500)
+    assert container.active_columns(900, 500) == 2
+    assert container.max_scroll_y == 0.0
+
+    # Shrink to narrow/portrait -> automatically reflows to 1 column & enables scrollbar!
+    container.resize(480, 520)
+    app.tick()
+    assert container.active_columns(480, 520) == 1
+    assert container.max_scroll_y > 0.0
+    assert container._scroll_track.visible is True
+    assert container.scroll_by(120.0) == 120.0
+
+    # Strict `min_size` overflow prevents shrinking below required content bounds
+    strict = mc.ResponsiveContainer(
+        pos=(300, 300),
+        size=(500, 400),
+        overflow="min_size",
+        columns_landscape=2,
+        item_min_height=180.0,
+    )
+    for i in range(4):
+        strict.add_item(mc.Element(size=(180, 140), fill=mc.Token.SURFACE_ELEVATED))
+    app.root.add(strict)
+    app.tick()
+    clamped_w, clamped_h = strict.resize(150, 150)
+    req_w, req_h = strict.min_content_size(150, 150)
+    assert clamped_w >= req_w and clamped_h >= req_h
+

@@ -300,6 +300,16 @@ impl MorphRenderer {
             .ok_or(GpuError::MissingOffscreenTarget)?;
         offscreen.save_png(&self.context.device, &self.context.queue, path)
     }
+
+    /// Read back the current offscreen texture as tight 8-bit RGBA bytes without disk I/O.
+    pub fn readback_offscreen_rgba(&mut self) -> Result<&[u8], GpuError> {
+        let offscreen = self
+            .context
+            .offscreen
+            .as_mut()
+            .ok_or(GpuError::MissingOffscreenTarget)?;
+        offscreen.readback_rgba_slice(&self.context.device, &self.context.queue)
+    }
 }
 
 #[cfg(test)]
